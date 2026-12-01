@@ -65,7 +65,8 @@ test("context_meter reports Pi's context usage against the model's window", asyn
   try {
     const activeToolNames = session.getActiveToolNames();
     assert.ok(activeToolNames.includes("context_meter"), `Expected context_meter among active tools. Got: ${activeToolNames}`);
-    assert.ok(!activeToolNames.includes("how_much_context"), `The old name how_much_context must be gone. Got: ${activeToolNames}`);
+    const registeredToolNames = session.getAllTools().map((tool) => tool.name);
+    assert.ok(!registeredToolNames.includes("how_much_context"), `The old name must not be registered. Got: ${registeredToolNames}`);
     await session.prompt("Fill the context window. ".repeat(10_000));
 
     const toolResult = session.messages.find(

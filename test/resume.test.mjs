@@ -8,9 +8,11 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import {
   createAgentSession,
   DefaultResourceLoader,
+  initTheme,
   ModelRuntime,
   SessionManager,
   SettingsManager,
+  ToolExecutionComponent,
 } from "@earendil-works/pi-coding-agent";
 
 const extensionPath = fileURLToPath(new URL("../index.ts", import.meta.url));
@@ -81,6 +83,58 @@ async function callContextMeter({ session, faux }) {
   faux.setResponses([fauxAssistantMessage(fauxToolCall("context_meter", {})), fauxAssistantMessage("Noted.")]);
   await session.prompt("How much context do you have?");
   return session.messages.filter((message) => message.role === "toolResult" && message.toolName === "context_meter").at(-1);
+}
+
+for (const { suffix, legacy, current, figures } of [
+  {
+    suffix: "(used 20%).",
+    legacy: "You have used 198k tokens out of 1000k available (used 20%).",
+    current: "You have used 198k tokens out of 1000k available (used 20%).",
+    figures: "20% used · 198k of 1000k · 802k left",
+  },
+  {
+    suffix: "(20%).",
+    legacy: "You have used 54k tokens out of 272k available (20%).",
+    current: "You have used 54k tokens out of 272k available (used 20%).",
+    figures: "20% used · 54k of 272k · 218k left",
+  },
+]) {
+  test(`saved how_much_context results ending in ${suffix} draw the current meter`, (context) =>
+    assertSavedReplay(context, { legacy, current, figures }));
+}
+
+async function assertSavedReplay(context, { legacy, current, figures }) {
+  const sandbox = await mkdtemp(join(tmpdir(), "pi-self-context-meter-replay-"));
+  context.after(() => rm(sandbox, { recursive: true, force: true }));
+  const saved = SessionManager.create(sandbox, join(sandbox, "sessions"));
+  const timestamp = Date.now();
+  const calls = ["how_much_context", "context_meter"].map((name) => fauxToolCall(name, {}));
+  saved.appendMessage({ role: "user", content: "Measure context usage.", timestamp });
+  saved.appendMessage({ ...fauxAssistantMessage(calls), stopReason: "toolUse" });
+  for (const [{ id, name }, text] of [[calls[0], legacy], [calls[1], current]]) {
+    saved.appendMessage({ role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }], isError: false, timestamp });
+  }
+
+  const { session } = await startSession(sandbox, SessionManager.open(saved.getSessionFile()), { withExtension: true });
+  try {
+    initTheme("dark");
+    const restoredCalls = session.messages
+      .filter((message) => message.role === "assistant")
+      .flatMap((message) => message.content.filter((block) => block.type === "toolCall"));
+    assert.deepEqual(restoredCalls.map((call) => call.name), ["how_much_context", "context_meter"]);
+    const rows = restoredCalls.map((call) => {
+      const result = session.messages.find((message) => message.role === "toolResult" && message.toolCallId === call.id);
+      assert.ok(result, `Expected a saved result for ${call.name}`);
+      const renderer = session.extensionRunner.resolveToolRenderers(call.name, () => session.getToolDefinition(call.name));
+      const component = new ToolExecutionComponent(call.name, call.id, call.arguments, {}, renderer, { requestRender() {} }, sandbox);
+      component.updateResult(result);
+      return component.render(110);
+    });
+    assert.ok(rows[1].join("").replace(/\x1b\[[0-9;:]*m/g, "").includes(figures), `Expected current meter figures: ${figures}`);
+    assert.deepEqual(rows[0], rows[1], "The saved legacy call and result must match the live tool's meter, including styling");
+  } finally {
+    session.dispose();
+  }
 }
 
 test("a session saved before the install resumes with a callable context_meter", async (context) => {

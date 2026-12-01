@@ -68,6 +68,12 @@ test("an unexpected result text is shown in full, wrapped instead of dropped", (
   assert.equal(lines.join(" ").replace(/\s+/g, " ").includes(`Context Meter · ${text.replace(/\s+/g, " ")}`), true, `Text was dropped: ${JSON.stringify(lines)}`);
 });
 
+test("context_meter still shows the raw sentence when the percentage has no used prefix", () => {
+  const text = "You have used 54k tokens out of 272k available (20%).";
+  const lines = renderTool({ result: { content: [{ type: "text", text }], isError: false } }).map(plain);
+  assert.deepEqual(lines, ["", `● Context Meter · ${text}`]);
+});
+
 test("an error result shows the label and the error text", () => {
   const lines = renderTool({ result: { content: [{ type: "text", text: "Context usage is unavailable" }], isError: true } }).map(plain);
   assert.deepEqual(lines, ["", "● Context Meter · Context usage is unavailable"]);

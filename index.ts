@@ -1,5 +1,5 @@
 import { Type } from "@earendil-works/pi-ai";
-import { defineTool, type ExtensionAPI, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
+import { defineTool, type ExtensionAPI, type Theme, type ThemeColor, type ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { type Component, Text, truncateToWidth } from "@earendil-works/pi-tui";
 
 /** @example humanizeTokenCount(87_000) // "87k" */
@@ -25,16 +25,12 @@ const contextMeterTool = defineTool({
 
   renderShell: "self",
   renderCall: (_arguments, theme, context) => (context.executionStarted && context.isPartial ? new Text(label(theme, "warning"), 0, 0) : new Text("", 0, 0)),
-  renderResult: (result, _options, theme, context) => {
-    const text = result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
-    const usage = context.isError ? undefined : parseSentence(text);
-    return usage ? new MeterLine(theme, usage) : new Text(`${label(theme, context.isError ? "error" : "accent")}${theme.fg("dim", " · ")}${theme.fg(context.isError ? "error" : "toolOutput", text)}`, 0, 0);
-  },
+  renderResult: createResultRenderer(),
 });
 
 type SentenceUsage = { usedThousands: number; windowThousands: number; percent: number };
 
-const SENTENCE = /^You have used (\d+)k tokens out of (\d+)k available \(used (\d+)%\)\.$/;
+const SENTENCE = /^You have used (\d+)k tokens out of (\d+)k available \((used )?(\d+)%\)\.$/;
 const METER_CELLS = 24;
 const MIN_METER_CELLS = 8;
 
@@ -42,9 +38,18 @@ const MIN_METER_CELLS = 8;
  * Reads the numbers back from the model-facing sentence, the only data the stored result has.
  * @example parseSentence("You have used 87k tokens out of 272k available (used 32%).") // { usedThousands: 87, windowThousands: 272, percent: 32 }
  */
-function parseSentence(text: string): SentenceUsage | undefined {
+function parseSentence(text: string, allowBarePercent = false): SentenceUsage | undefined {
   const match = SENTENCE.exec(text);
-  return match ? { usedThousands: Number(match[1]), windowThousands: Number(match[2]), percent: Number(match[3]) } : undefined;
+  if (!match || (!match[3] && !allowBarePercent)) return undefined;
+  return { usedThousands: Number(match[1]), windowThousands: Number(match[2]), percent: Number(match[4]) };
+}
+
+function createResultRenderer(allowBarePercent = false): NonNullable<ToolRenderers["renderResult"]> {
+  return (result, _options, theme, context) => {
+    const text = result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+    const usage = context.isError ? undefined : parseSentence(text, allowBarePercent);
+    return usage ? new MeterLine(theme, usage) : new Text(`${label(theme, context.isError ? "error" : "accent")}${theme.fg("dim", " · ")}${theme.fg(context.isError ? "error" : "toolOutput", text)}`, 0, 0);
+  };
 }
 
 function label(theme: Theme, bulletColor: ThemeColor): string {
@@ -161,4 +166,7 @@ class MeterLine implements Component {
 
 export default function contextMeter(pi: ExtensionAPI): void {
   pi.registerTool(contextMeterTool);
+  const { renderShell, renderCall } = contextMeterTool;
+  const savedRenderer = { renderShell, renderCall, renderResult: createResultRenderer(true) };
+  pi.registerToolRenderer((name, next) => next() ?? (name === "how_much_context" ? savedRenderer : undefined));
 }
