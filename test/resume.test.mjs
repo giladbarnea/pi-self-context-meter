@@ -85,17 +85,34 @@ async function callContextMeter({ session, faux }) {
   return session.messages.filter((message) => message.role === "toolResult" && message.toolName === "context_meter").at(-1);
 }
 
-test("saved how_much_context calls replay as the same meter as context_meter", async (context) => {
+for (const { suffix, legacy, current, figures } of [
+  {
+    suffix: "(used 20%).",
+    legacy: "You have used 198k tokens out of 1000k available (used 20%).",
+    current: "You have used 198k tokens out of 1000k available (used 20%).",
+    figures: "20% used · 198k of 1000k · 802k left",
+  },
+  {
+    suffix: "(20%).",
+    legacy: "You have used 54k tokens out of 272k available (20%).",
+    current: "You have used 54k tokens out of 272k available (used 20%).",
+    figures: "20% used · 54k of 272k · 218k left",
+  },
+]) {
+  test(`saved how_much_context results ending in ${suffix} draw the current meter`, (context) =>
+    assertSavedReplay(context, { legacy, current, figures }));
+}
+
+async function assertSavedReplay(context, { legacy, current, figures }) {
   const sandbox = await mkdtemp(join(tmpdir(), "pi-self-context-meter-replay-"));
   context.after(() => rm(sandbox, { recursive: true, force: true }));
   const saved = SessionManager.create(sandbox, join(sandbox, "sessions"));
   const timestamp = Date.now();
-  const content = [{ type: "text", text: "You have used 87k tokens out of 272k available (used 32%)." }];
   const calls = ["how_much_context", "context_meter"].map((name) => fauxToolCall(name, {}));
   saved.appendMessage({ role: "user", content: "Measure context usage.", timestamp });
   saved.appendMessage({ ...fauxAssistantMessage(calls), stopReason: "toolUse" });
-  for (const { id, name } of calls) {
-    saved.appendMessage({ role: "toolResult", toolCallId: id, toolName: name, content, isError: false, timestamp });
+  for (const [{ id, name }, text] of [[calls[0], legacy], [calls[1], current]]) {
+    saved.appendMessage({ role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }], isError: false, timestamp });
   }
 
   const { session } = await startSession(sandbox, SessionManager.open(saved.getSessionFile()), { withExtension: true });
@@ -113,12 +130,12 @@ test("saved how_much_context calls replay as the same meter as context_meter", a
       component.updateResult(result);
       return component.render(110);
     });
-    assert.match(rows[1].join("").replace(/\x1b\[[0-9;:]*m/g, ""), /Context Meter.*32% used · 87k of 272k · 185k left/);
+    assert.ok(rows[1].join("").replace(/\x1b\[[0-9;:]*m/g, "").includes(figures), `Expected current meter figures: ${figures}`);
     assert.deepEqual(rows[0], rows[1], "The saved legacy call and result must match the live tool's meter, including styling");
   } finally {
     session.dispose();
   }
-});
+}
 
 test("a session saved before the install resumes with a callable context_meter", async (context) => {
   const resumed = await saveAndResume(context);
