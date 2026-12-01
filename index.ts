@@ -161,4 +161,7 @@ class MeterLine implements Component {
 
 export default function contextMeter(pi: ExtensionAPI): void {
   pi.registerTool(contextMeterTool);
+  const { renderShell, renderCall, renderResult } = contextMeterTool;
+  const savedRenderer = { renderShell, renderCall, renderResult };
+  pi.registerToolRenderer((name, next) => next() ?? (name === "how_much_context" ? savedRenderer : undefined));
 }
