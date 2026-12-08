@@ -7,7 +7,7 @@ The tool reports the current context use against the model's full context window
 ## Install
 
 ```sh
-pi install .
+pi install npm:@giladbarnea/pi-self-context-meter
 ```
 
 ## Output
