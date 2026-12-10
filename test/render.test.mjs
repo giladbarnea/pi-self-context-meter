@@ -12,6 +12,7 @@ const storedSentence = "You have used 87k tokens out of 272k available (used 32%
 const approvedLine = `● Context Meter  ${"━".repeat(8)}${"─".repeat(16)}  32% used · 87k of 272k · 185k left`;
 
 let toolDefinition;
+let savedRenderer;
 
 before(async () => {
   initTheme("dark");
@@ -27,7 +28,9 @@ before(async () => {
       noContextFiles: true,
     });
     await resourceLoader.reload();
-    toolDefinition = resourceLoader.getExtensions().extensions[0].tools.get("context_meter").definition;
+    const [extension] = resourceLoader.getExtensions().extensions;
+    toolDefinition = extension.tools.get("context_meter").definition;
+    savedRenderer = extension.toolRenderers.reduce((next, resolver) => () => resolver("how_much_context", next), () => undefined)();
   } finally {
     await rm(sandbox, { recursive: true, force: true });
   }
@@ -38,10 +41,11 @@ function plain(line) {
 }
 
 /** Renders the tool through Pi's own tool-execution component, as the transcript does. */
-function renderTool({ result, executionStarted = true, width = 110 }) {
-  const component = new ToolExecutionComponent("context_meter", "meter-1", {}, {}, toolDefinition, { requestRender() {} }, "/");
+function renderTool({ result, executionStarted = true, width = 110, expanded = false, name = "context_meter", renderers = toolDefinition }) {
+  const component = new ToolExecutionComponent(name, "meter-1", {}, {}, renderers, { requestRender() {} }, "/");
   if (executionStarted) component.markExecutionStarted();
   if (result) component.updateResult(result, false);
+  component.setExpanded(expanded);
   return component.render(width);
 }
 
@@ -74,9 +78,27 @@ test("context_meter still shows the raw sentence when the percentage has no used
   assert.deepEqual(lines, ["", `● Context Meter · ${text}`]);
 });
 
-test("an error result shows the label and the error text", () => {
-  const lines = renderTool({ result: { content: [{ type: "text", text: "Context usage is unavailable" }], isError: true } }).map(plain);
-  assert.deepEqual(lines, ["", "● Context Meter · Context usage is unavailable"]);
+test("an error shows the red label and its first line collapsed, every line expanded, at any width, for both names", () => {
+  const text = "Context usage is unavailable\nThe model reported no usage after the last compaction.";
+  const error = (options) => renderTool({ result: { content: [{ type: "text", text: options.text ?? text }], isError: true }, ...options }).map(plain);
+  for (const names of [{}, { name: "how_much_context", renderers: savedRenderer }]) {
+    assert.deepEqual(error({ ...names }), ["", "● Context Meter · Context usage is unavailable"]);
+    assert.deepEqual(error({ ...names, expanded: true }), ["", "● Context Meter · Context usage is unavailable", "  The model reported no usage after the last compaction."]);
+  }
+  assert.deepEqual(error({ width: 30 }), ["", "● Context Meter · Context usa…"], "collapsed clips the first line to one row");
+  const narrow = error({ width: 30, expanded: true });
+  assert.ok(narrow.every((line) => visibleWidth(line) <= 30 && !line.includes("…")), `expanded wraps instead of clipping: ${JSON.stringify(narrow)}`);
+  assert.equal(narrow.join(" ").replace(/\s+/g, " ").trim(), `● Context Meter · ${text}`.replace(/\s+/g, " "), "expanded shows every word");
+  const single = error({ text: "Context usage is unavailable" });
+  assert.deepEqual(error({ text: "Context usage is unavailable", expanded: true }), single, "a one-line error is not repeated when expanded");
+});
+
+test("an error's colors: the bullet and every line of its text in error, the name in text, a dim separator", () => {
+  const tokenTheme = { fg: (token, text) => `[${token}:${text}]`, bold: (text) => `*${text}*` };
+  const result = { content: [{ type: "text", text: "first line\nsecond line" }] };
+  const [collapsed, expanded] = [false, true].map((expanded) => toolDefinition.renderResult(result, { expanded, isPartial: false }, tokenTheme, { isError: true, expanded }).render(400));
+  assert.deepEqual(collapsed, ["[error:● ][text:*Context Meter*][dim: · ][error:first line]"]);
+  assert.deepEqual(expanded, [collapsed[0], "  [error:second line]"]);
 });
 
 test("a running call shows only the label, and nothing before execution starts", () => {

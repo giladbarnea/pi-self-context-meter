@@ -1,6 +1,6 @@
 import { Type } from "@earendil-works/pi-ai";
 import { defineTool, type ExtensionAPI, type Theme, type ThemeColor, type ToolRenderers } from "@earendil-works/pi-coding-agent";
-import { type Component, Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { type Component, Text, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 /** @example humanizeTokenCount(87_000) // "87k" */
 function humanizeTokenCount(tokenCount: number): string {
@@ -45,11 +45,39 @@ function parseSentence(text: string, allowBarePercent = false): SentenceUsage | 
 }
 
 function createResultRenderer(allowBarePercent = false): NonNullable<ToolRenderers["renderResult"]> {
-  return (result, _options, theme, context) => {
+  return (result, options, theme, context) => {
     const text = result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
-    const usage = context.isError ? undefined : parseSentence(text, allowBarePercent);
-    return usage ? new MeterLine(theme, usage) : new Text(`${label(theme, context.isError ? "error" : "accent")}${theme.fg("dim", " · ")}${theme.fg(context.isError ? "error" : "toolOutput", text)}`, 0, 0);
+    if (context.isError) return errorRows(theme, text, options.expanded);
+    const usage = parseSentence(text, allowBarePercent);
+    return usage ? new MeterLine(theme, usage) : new Text(`${label(theme, "accent")}${theme.fg("dim", " · ")}${theme.fg("toolOutput", text)}`, 0, 0);
   };
+}
+
+/** An error: the red label and its first line; the rest only when expanded, wrapped then so nothing is cut. */
+function errorRows(theme: Theme, text: string, expanded: boolean): Component {
+  const [first, ...rest] = text.split("\n");
+  const head = `${label(theme, "error")}${theme.fg("dim", " · ")}${theme.fg("error", first!)}`;
+  return new Rows([head, ...(expanded ? rest.map((line) => `  ${theme.fg("error", line)}`) : [])], expanded);
+}
+
+/** Rows rendered once per width: clipped with "…" while collapsed, wrapped when expanded. */
+class Rows implements Component {
+  private cachedWidth: number | undefined;
+  private cachedLines: string[] = [];
+
+  constructor(private readonly rows: string[], private readonly wrap: boolean) {}
+
+  render(width: number): string[] {
+    if (width !== this.cachedWidth) {
+      this.cachedWidth = width;
+      this.cachedLines = this.wrap ? this.rows.flatMap((row) => wrapTextWithAnsi(row, width)) : this.rows.map((row) => truncateToWidth(row, width, "…"));
+    }
+    return this.cachedLines;
+  }
+
+  invalidate(): void {
+    this.cachedWidth = undefined;
+  }
 }
 
 function label(theme: Theme, bulletColor: ThemeColor): string {
