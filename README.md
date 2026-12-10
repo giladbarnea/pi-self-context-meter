@@ -40,7 +40,6 @@ You get one line in the transcript, wide or on a phone:
 
 - **Theme-native heat:** the meter stays a quiet green when empty and warms through yellow to red as it fills.
 - **Fits any width:** narrow panes shrink the meter, then drop it, keeping the used percent and what is left.
-- **Old sessions too:** results of the tool's former name, `how_much_context`, render the same way.
 
 ---
 
