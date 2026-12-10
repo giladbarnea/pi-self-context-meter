@@ -30,7 +30,7 @@ const contextMeterTool = defineTool({
 
 type SentenceUsage = { usedThousands: number; windowThousands: number; percent: number };
 
-const SENTENCE = /^You have used (\d+)k tokens out of (\d+)k available \((used )?(\d+)%\)\.$/;
+const SENTENCE = /^You have used (\d+)k tokens out of (\d+)k available \(used (\d+)%\)\.$/;
 const METER_CELLS = 24;
 const MIN_METER_CELLS = 8;
 
@@ -38,39 +38,35 @@ const MIN_METER_CELLS = 8;
  * Reads the numbers back from the model-facing sentence, the only data the stored result has.
  * @example parseSentence("You have used 87k tokens out of 272k available (used 32%).") // { usedThousands: 87, windowThousands: 272, percent: 32 }
  */
-function parseSentence(text: string, allowBarePercent = false): SentenceUsage | undefined {
+function parseSentence(text: string): SentenceUsage | undefined {
   const match = SENTENCE.exec(text);
-  if (!match || (!match[3] && !allowBarePercent)) return undefined;
-  return { usedThousands: Number(match[1]), windowThousands: Number(match[2]), percent: Number(match[4]) };
+  if (!match) return undefined;
+  return { usedThousands: Number(match[1]), windowThousands: Number(match[2]), percent: Number(match[3]) };
 }
 
-function createResultRenderer(allowBarePercent = false): NonNullable<ToolRenderers["renderResult"]> {
+function createResultRenderer(): NonNullable<ToolRenderers["renderResult"]> {
   return (result, options, theme, context) => {
     const text = result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     if (context.isError) return errorRows(theme, text, options.expanded);
-    const usage = parseSentence(text, allowBarePercent);
+    const usage = parseSentence(text);
     return usage ? new MeterLine(theme, usage) : new Text(`${label(theme, "accent")}${theme.fg("dim", " · ")}${theme.fg("toolOutput", text)}`, 0, 0);
   };
 }
 
-/** An error: the red label and its first line; the rest only when expanded, wrapped then so nothing is cut. */
-function errorRows(theme: Theme, text: string, expanded: boolean): Component {
-  const [first, ...rest] = text.split("\n");
-  const head = `${label(theme, "error")}${theme.fg("dim", " · ")}${theme.fg("error", first!)}`;
-  return new Rows([head, ...(expanded ? rest.map((line) => `  ${theme.fg("error", line)}`) : [])], expanded);
-}
-
-/** Rows rendered once per width: clipped with "…" while collapsed, wrapped when expanded. */
-class Rows implements Component {
+/** A clipped head when collapsed; when expanded, it wraps and the rest wrap under a two-column indent. */
+class IndentedRows implements Component {
   private cachedWidth: number | undefined;
   private cachedLines: string[] = [];
 
-  constructor(private readonly rows: string[], private readonly wrap: boolean) {}
+  constructor(private readonly head: string, private readonly indented: string[] | undefined) {}
 
   render(width: number): string[] {
     if (width !== this.cachedWidth) {
       this.cachedWidth = width;
-      this.cachedLines = this.wrap ? this.rows.flatMap((row) => wrapTextWithAnsi(row, width)) : this.rows.map((row) => truncateToWidth(row, width, "…"));
+      const indent = " ".repeat(Math.min(2, width - 1));
+      this.cachedLines = this.indented === undefined
+        ? [truncateToWidth(this.head, width, "…")]
+        : [...wrapTextWithAnsi(this.head, width), ...this.indented.flatMap((row) => wrapTextWithAnsi(row, width - indent.length).map((part) => `${indent}${part}`))];
     }
     return this.cachedLines;
   }
@@ -78,6 +74,12 @@ class Rows implements Component {
   invalidate(): void {
     this.cachedWidth = undefined;
   }
+}
+
+function errorRows(theme: Theme, text: string, expanded: boolean): Component {
+  const [first, ...rest] = text.split("\n");
+  const head = `${label(theme, "error")}${theme.fg("dim", " · ")}${theme.fg("error", first!)}`;
+  return new IndentedRows(head, expanded ? rest.map((line) => theme.fg("error", line)) : undefined);
 }
 
 function label(theme: Theme, bulletColor: ThemeColor): string {
@@ -194,7 +196,8 @@ class MeterLine implements Component {
 
 export default function contextMeter(pi: ExtensionAPI): void {
   pi.registerTool(contextMeterTool);
-  const { renderShell, renderCall } = contextMeterTool;
-  const savedRenderer = { renderShell, renderCall, renderResult: createResultRenderer(true) };
-  pi.registerToolRenderer((name, next) => next() ?? (name === "how_much_context" ? savedRenderer : undefined));
+  // Pretty Codemode asks here for a nested call's renderers, so a nested context_meter call draws its meter line.
+  pi.events.on("pi-tool-renderers:lookup", (request) => {
+    if ((request as { toolName: string }).toolName === contextMeterTool.name) Object.assign(request as object, { renderers: contextMeterTool });
+  });
 }
