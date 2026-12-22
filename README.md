@@ -7,7 +7,7 @@
 [![Pi extension](https://shieldcn.dev/badge/pi-extension.svg?variant=secondary)](https://github.com/earendil-works/pi)
 [![npm version](https://shieldcn.dev/npm/%40giladbarnea%2Fpi-self-context-meter.svg?variant=secondary)](https://www.npmjs.com/package/@giladbarnea/pi-self-context-meter)
 [![CI tests](https://shieldcn.dev/github/ci/giladbarnea/pi-self-context-meter.svg?workflow=test.yml&branch=main&variant=secondary)](https://github.com/giladbarnea/pi-self-context-meter/actions/workflows/test.yml)
-[![Pi 1.7 and 1.8](https://shieldcn.dev/badge/Pi-1.7_%7C_1.8.svg?variant=secondary)](https://github.com/earendil-works/pi)
+[![Pi 1.10 and 1.11](https://shieldcn.dev/badge/Pi-1.10_%7C_1.11.svg?variant=secondary)](https://github.com/earendil-works/pi)
 [![TypeScript](https://shieldcn.dev/badge/typescript.svg?logo=typescript&variant=secondary)](https://www.typescriptlang.org/)
 [![MIT license](https://shieldcn.dev/github/license/giladbarnea/pi-self-context-meter.svg?variant=secondary)](https://github.com/giladbarnea/pi-self-context-meter/blob/main/LICENSE)
 
@@ -21,7 +21,7 @@
 pi install npm:@giladbarnea/pi-self-context-meter
 ```
 
-Pi 1.7 & 1.8 · zero config.
+Pi 1.10 & 1.11 · zero config.
 
 ---
 
